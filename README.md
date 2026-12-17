@@ -1,8 +1,21 @@
 # Agilent 4263B LCR Meter
 
-A MATLAB App Designer interface for bench measurements and a separate Python command-line experiment for sweeping an inductor across five frequencies. I developed these tools during laboratory work at Sakarya University. The interface and code comments are in Turkish.
+This project includes a MATLAB App Designer interface, an offline PyQt5 demo and a Python command-line experiment for sweeping an inductor across five frequencies. I developed these tools during laboratory work at Sakarya University. The interface and code comments are in Turkish.
 
 ![App Designer preview with instrument connection, measurement and deviation controls](docs/interface.png)
+
+## Try the Python GUI without an instrument
+
+Download and extract the repository. From its root, run:
+
+```sh
+python -m pip install PyQt5
+python python/gui/main.py
+```
+
+Keep [main.py](python/gui/main.py) and [tasarim.ui](python/gui/tasarim.ui) together. Select Ls or Lp for inductance and Q, or Cs or Cp for capacitance and D. Set the frequency (Hz) and amplitude (V). Press **Başlat** to start and **Durdur** to stop.
+
+This demo generates random values. Frequency and amplitude appear in the log but do not change the simulated data. No VISA driver or instrument is needed. The [original prototype](https://github.com/serifcan22/Agilent-4263B-LCR-Meter/commit/f2654b24631bfcb79d2b3f375319c693c885cb94) initialized VISA even in demo mode and left the hardware read loop empty. The current demo omits that incomplete branch.
 
 ## MATLAB interface
 
@@ -28,4 +41,4 @@ python python/lcr_sweep.py
 
 ## Verification
 
-The preview is embedded in the original MATLAB file. It shows the layout, not a live measurement. The Python script passed a syntax check. This archive has not been bench-tested against a connected instrument.
+The preview is embedded in the original MATLAB file. It shows the layout, not a live measurement. The offline GUI passed headless start, stop and close tests in Cp and Ls modes. The separate sweep script passed a syntax check. This archive has not been bench-tested against a connected instrument.
