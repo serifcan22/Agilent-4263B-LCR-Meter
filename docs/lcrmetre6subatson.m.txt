@@ -1,0 +1,1889 @@
+classdef lcrmetre6subatson < matlab.apps.AppBase
+
+    % Properties that correspond to app components
+    properties (Access = public)
+        UIFigure                    matlab.ui.Figure
+        TextArea2                   matlab.ui.control.TextArea
+        TextArea2Label              matlab.ui.control.Label
+        AyarlariCekButon            matlab.ui.control.Button
+        DCBiasKnob                  matlab.ui.control.DiscreteKnob
+        DCBiasLabel                 matlab.ui.control.Label
+        DeviationPaneliSwitch       matlab.ui.control.RockerSwitch
+        DeviationPaneliSwitchLabel  matlab.ui.control.Label
+        DeviationSapmaPanel         matlab.ui.container.Panel
+        GrupRef2                    matlab.ui.container.ButtonGroup
+        Ref2_Percent                matlab.ui.control.RadioButton
+        Ref2_ABS                    matlab.ui.control.RadioButton
+        SapmaSonuc2                 matlab.ui.control.NumericEditField
+        Sapma2Label                 matlab.ui.control.Label
+        SapmaSonuc1                 matlab.ui.control.NumericEditField
+        Sapma1Label                 matlab.ui.control.Label
+        SapmaVeriCekButon           matlab.ui.control.Button
+        GrupRef1                    matlab.ui.container.ButtonGroup
+        Ref1_Percent                matlab.ui.control.RadioButton
+        Ref1_ABS                    matlab.ui.control.RadioButton
+        Ref2UnitLabel               matlab.ui.control.Label
+        Ref1UnitLabel               matlab.ui.control.Label
+        SecondaryDropDown           matlab.ui.control.DropDown
+        SecondaryDropDownLabel      matlab.ui.control.Label
+        PrimaryDropDown             matlab.ui.control.DropDown
+        PrimaryDropDownLabel        matlab.ui.control.Label
+        Switch2                     matlab.ui.control.Switch
+        Switch2Label                matlab.ui.control.Label
+        Ref2Field                   matlab.ui.control.NumericEditField
+        Ref2EditFieldLabel          matlab.ui.control.Label
+        Ref1Field                   matlab.ui.control.NumericEditField
+        Ref1EditFieldLabel          matlab.ui.control.Label
+        DelayField                  matlab.ui.control.NumericEditField
+        DelaysaniyeLabel            matlab.ui.control.Label
+        TriggerDropDown             matlab.ui.control.DropDown
+        TriggerDropDownLabel        matlab.ui.control.Label
+        SpeedDropDown               matlab.ui.control.DropDown
+        lmHzDropDownLabel           matlab.ui.control.Label
+        ShortCalButton              matlab.ui.control.Button
+        OpenCalButton               matlab.ui.control.Button
+        DisconnectButton            matlab.ui.control.Button
+        GPIBAdresField              matlab.ui.control.EditField
+        GPIBAdresiEditFieldLabel    matlab.ui.control.Label
+        YanParametreDropDown        matlab.ui.control.DropDown
+        YanParametreLabel           matlab.ui.control.Label
+        VoltAzaltButon              matlab.ui.control.Button
+        VoltArtirButon              matlab.ui.control.Button
+        VoltField                   matlab.ui.control.NumericEditField
+        GenlikmVEditFieldLabel      matlab.ui.control.Label
+        FrekansDropDown             matlab.ui.control.DropDown
+        FrekansDropDownLabel        matlab.ui.control.Label
+        DurumText                   matlab.ui.control.TextArea
+        TextAreaLabel               matlab.ui.control.Label
+        BaslatButton                matlab.ui.control.Button
+        BaglanButton                matlab.ui.control.Button
+        ModDropDown                 matlab.ui.control.DropDown
+        lmModuDropDownLabel         matlab.ui.control.Label
+    end
+
+  properties (Access = private)
+        LCR_Device 
+        MyTimer
+
+    end
+    
+  methods (Access = private)
+        
+   function VeriOkumaDongusu(app, ~, ~)
+    try
+        if isempty(app.LCR_Device); return; end
+        
+        % 1. Veriyi İste
+        writeline(app.LCR_Device, ":FETC?"); 
+        
+        % 2. Oku
+        ham_veri = readline(app.LCR_Device);
+        
+        % 3. İşle ve Yaz
+        parts = split(strtrim(ham_veri), ',');
+        if length(parts) >= 2
+            val1 = str2double(parts(1));
+            val2 = str2double(parts(2));
+            
+            % Ekrana Yaz (Label varsa Label'a, yoksa Text'e)
+            % Label isimlerin: AnaDegerLabel ve YanDegerLabel ise:
+            if isprop(app, 'AnaDegerLabel')
+                 app.AnaDegerLabel.Text = sprintf('%.5g', val1);
+                 app.YanDegerLabel.Text = sprintf('%.5g', val2);
+            else
+                 app.DurumText.Value = "Canlı: " + val1 + " | " + val2;
+            end
+        end
+    catch
+        % Hata olursa durdur
+        stop(app.MyTimer);
+    end
+end
+  end
+
+    % Callbacks that handle component events
+    methods (Access = private)
+
+        % Button pushed function: BaglanButton
+        function BaglanButtonPushed(app, event)
+
+    % --- GARANTİ BAĞLANMA KODU (DONMA ENGELLEYİCİ) ---
+            try
+                app.DurumText.Value = "Bağlanılıyor...";
+                
+                % 1. Varsa eski bağlantıyı temizle
+                if ~isempty(app.LCR_Device) && isvalid(app.LCR_Device)
+                    delete(app.LCR_Device);
+                end
+                
+                % 2. Bağlantıyı Oluştur
+                adres = app.GPIBAdresField.Value; % Adres kutusunun adı neyse o
+                app.LCR_Device = visadev(adres);
+                
+                % --- KRİTİK AYAR: DONMAYI ÖNLER ---
+                app.LCR_Device.Timeout = 3; % En fazla 3 saniye bekle, sonra pes et.
+                
+                % 3. Cihaza Merhaba De (*IDN? sorgusu)
+                writeline(app.LCR_Device, "*IDN?");
+                
+                % 4. Cevabı Oku (Hata verirse donmasın diye try-catch içinde)
+                try
+                    idn = readline(app.LCR_Device);
+                    idn = strtrim(idn); % Boşlukları temizle
+                    app.DurumText.Value = "Bağlandı: " + idn;
+                catch
+                    % Eğer cevap gelmezse bile bağlantı başarılı sayılsın
+                    app.DurumText.Value = "Bağlandı (Cihaz ID vermedi ama Remote aktif)";
+                end
+                
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+                try
+  
+end
+            end
+        end
+
+        % Button pushed function: BaslatButton
+        function BaslatButtonPushed(app, event)
+
+
+
+    % 1. BAĞLANTI KONTROLÜ
+    if isempty(app.LCR_Device)
+        try; app.DurumText.Value = "Hata: Cihaz bağlı değil!"; catch; end
+        uialert(app.UIFigure, 'Önce Cihaza Bağlanın!', 'Uyarı');
+        return;
+    end
+    
+    app.DurumText.Value = "Ölçüm alınıyor...";
+    drawnow; 
+    
+    try
+        % --- A) AYARLARI HAZIRLA ---
+        
+        % 1. Frekans
+        raw_freq = app.FrekansDropDown.Value;
+        if contains(raw_freq, '100k') || contains(raw_freq, '100K'); f_str = '100000';
+        elseif contains(raw_freq, '10k') || contains(raw_freq, '10K'); f_str = '10000';
+        elseif contains(raw_freq, '1k') || contains(raw_freq, '1K'); f_str = '1000';
+        elseif contains(raw_freq, '120'); f_str = '120';
+        else; f_str = '100'; 
+        end
+        
+        % 2. Voltaj
+        if isprop(app, 'GenlikmV'); val_mV = app.GenlikmV.Value;
+        else; val_mV = app.VoltField.Value; end 
+        val_volt = val_mV / 1000;
+        
+        % 3. MOD SEÇİMİ
+        if isprop(app, 'ModDropDown'); disp_p = app.ModDropDown.Value;
+        elseif isprop(app, 'OlcumModu'); disp_p = app.OlcumModu.Value;
+        else; disp_p = 'Cp'; end
+        p_mod = upper(disp_p);
+        
+        % 4. YAN PARAMETRE (Düzeltilmiş İsim)
+        disp_s = app.YanParametreDropDown.Value;
+        s_mod = upper(disp_s);
+
+        % --- B) KOMUTLARI GÖNDER ---
+        writeline(app.LCR_Device, "*CLS"); 
+        writeline(app.LCR_Device, sprintf(":FREQ %s", f_str));
+        writeline(app.LCR_Device, sprintf(":VOLT %.3f", val_volt));
+        writeline(app.LCR_Device, sprintf(":FUNC:IMP %s,%s", p_mod, s_mod));
+        writeline(app.LCR_Device, ":TRIG:SOUR INT");
+        writeline(app.LCR_Device, ":INIT:CONT ON");
+        
+        pause(0.2);
+        
+        % --- C) VERİYİ OKU ---
+        ham_veri = writeread(app.LCR_Device, ":FETC?");
+        parts = split(strtrim(ham_veri), ',');
+        nums = str2double(parts);
+        
+        if length(nums) >= 3
+            val_Ana = nums(2);
+            val_Yan = nums(3);
+        elseif length(nums) == 2
+            val_Ana = nums(1);
+            val_Yan = nums(2);
+        else
+            val_Ana = 0; val_Yan = 0;
+        end
+        
+        % --- D) BİRİMİ VE ÇARPANI BELİRLE (Henüz Yazdırma!) ---
+        ham_sayi = 0; 
+        birim = "";
+        
+        % Kapasite (C)
+        if contains(p_mod, 'C')
+            val_abs = abs(val_Ana);
+            if val_abs < 1e-9;      ham_sayi = val_Ana * 1e12; birim = 'pF';
+            elseif val_abs < 1e-6;  ham_sayi = val_Ana * 1e9;  birim = 'nF';
+            elseif val_abs < 1e-3;  ham_sayi = val_Ana * 1e6;  birim = 'µF';
+            else;                   ham_sayi = val_Ana * 1e3;  birim = 'mF';
+            end
+        % Endüktans (L)
+        elseif contains(p_mod, 'L')
+            val_abs = abs(val_Ana);
+            if val_abs < 1e-3;      ham_sayi = val_Ana * 1e6;  birim = 'µH';
+            elseif val_abs < 1;     ham_sayi = val_Ana * 1e3;  birim = 'mH';
+            else;                   ham_sayi = val_Ana;        birim = 'H';
+            end
+        % Direnç (R, Z)
+        elseif contains(p_mod, 'R') || contains(p_mod, 'Z')
+            val_abs = abs(val_Ana);
+            if val_abs >= 1e6;      ham_sayi = val_Ana / 1e6;  birim = 'MOhm';
+            elseif val_abs >= 1e3;  ham_sayi = val_Ana / 1e3;  birim = 'kOhm';
+            else;                   ham_sayi = val_Ana;        birim = 'Ohm';
+            end
+        else
+            ham_sayi = val_Ana; birim = "";
+        end
+        
+        % --- E) 5 DIGIT FORMATLAMA MANTIĞI (ÖNEMLİ KISIM) ---
+        
+        % 1. Tam sayı kısmında kaç basamak var? (Logaritma ile buluyoruz)
+        if ham_sayi == 0
+            tam_basamak = 1; 
+        else
+            tam_basamak = floor(log10(abs(ham_sayi))) + 1;
+        end
+        
+        % 0.xxx gibi sayılar için (basamak sayısı 0 veya eksi çıkarsa) en az 1 say
+        if tam_basamak < 1; tam_basamak = 1; end
+        
+        % 2. Toplam 5 basamak olması için virgülden sonraya kaç kalıyor?
+        virgul_sonrasi = 5 - tam_basamak;
+        
+        % Eğer sayı zaten 5 basamaktan büyükse (örn: 123456), virgülden sonra gösterme
+        if virgul_sonrasi < 0; virgul_sonrasi = 0; end
+        
+        % 3. Formatı Oluştur (Örn: %.2f veya %.4f)
+        ozel_format = ['%.' num2str(virgul_sonrasi) 'f'];
+        
+        % 4. Sayıyı Formatla
+        sonuc_metni = sprintf([ozel_format ' %s'], ham_sayi, birim);
+        
+        
+        % --- F) SONUCU YAZDIR ---
+        ozet_rapor = disp_p + "=" + sonuc_metni + "   " + ...
+                     disp_s + "=" + sprintf('%.5f', val_Yan) + "   " + ...
+                     "Freq=" + raw_freq + "   " + ...
+                     "Lvl=" + num2str(val_mV) + "mV";
+                     
+        if isprop(app, 'TextArea'); app.TextArea.Value = ozet_rapor; end
+        app.DurumText.Value = ozet_rapor;
+
+    catch ME
+        app.DurumText.Value = "HATA: " + ME.message;
+    end
+
+        end
+
+        % Close request function: UIFigure
+        function UIFigureCloseRequest(app, event)
+
+            
+            % 1. Timer'ı Temizle (app.MyTimer kullanıyoruz)
+            try
+                if ~isempty(app.MyTimer)
+                    if isvalid(app.MyTimer)
+                        stop(app.MyTimer);
+                    end
+                    delete(app.MyTimer);
+                end
+            catch
+                % Timer zaten yoksa sorun etme
+            end
+
+            % 2. Cihazı Local Moda Al ve Bağlantıyı Kes (app.LCR_Device kullanıyoruz)
+            try
+                if ~isempty(app.LCR_Device) && isvalid(app.LCR_Device)
+                    % Cihazı ön panelden kullanılabilir hale getir (Local Mode)
+                    try
+                        writeline(app.LCR_Device, ':SYST:LOC'); 
+                    catch
+                        % Cihaz zaten kopmuşsa burayı geç
+                    end
+                    
+                    % Bağlantıyı nesnesini sil
+                    delete(app.LCR_Device);
+                end
+            catch ME
+                disp('Cihaz kapatılırken hata oluştu: ' + ME.message);
+            end
+            
+            % 3. Arayüzü Kapat
+            delete(app.UIFigure);
+        
+        end
+
+        % Drop down opening function: FrekansDropDown
+        function FrekansDropDownOpening(app, event)
+    
+      
+            
+        end
+
+        % Value changed function: FrekansDropDown
+        function FrekansDropDownValueChanged(app, event)
+          % 1. Cihaz Bağlı mı Kontrolü
+            if isempty(app.LCR_Device)
+                app.DurumText.Value = "UYARI: Cihaz bağlı değil!";
+                return;
+            end
+
+            try
+                % 2. Seçilen Değeri Al
+                raw_freq = app.FrekansDropDown.Value;
+                
+                % 3. Çeviri Yap (1KHz -> 1000)
+                if contains(raw_freq, '100K')
+                    str_freq = '100000';
+                elseif contains(raw_freq, '20K')
+                    str_freq = '20000';
+                elseif contains(raw_freq, '10K')
+                    str_freq = '10000';
+                elseif contains(raw_freq, '1K')
+                    str_freq = '1000';
+                elseif contains(raw_freq, '120')
+                    str_freq = '120';
+                else
+                    str_freq = '100'; 
+                end
+
+                % 4. Komutu Gönder
+                writeline(app.LCR_Device, sprintf(':SOUR:FREQ %s', str_freq));
+                
+                % Bilgi Ver
+                app.DurumText.Value = "Frekans değiştirildi: " + raw_freq;
+                
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Button pushed function: VoltArtirButon
+        function VoltArtirButonPushed(app, event)
+           % --- ARTIRMA (+) BUTONU (HP 4263B Manuel Uyumlu) ---
+            if isempty(app.LCR_Device); return; end
+
+            try
+                % Hata hafızasını temizle
+                writeline(app.LCR_Device, '*CLS');
+                
+                mV_mevcut = app.VoltField.Value;
+                
+                % --- MANTIK (20 -> 50 -> 100...) ---
+                if mV_mevcut < 20
+                    mV_yeni = 20;
+                elseif mV_mevcut < 50
+                    mV_yeni = 50;
+                else
+                    mV_yeni = mV_mevcut + 50;
+                end
+                
+                % Max Sınır (1000mV = 1V)
+                if mV_yeni > 1000; mV_yeni = 1000; end
+                
+                % 1. Ekranı Güncelle
+                app.VoltField.Value = mV_yeni;
+                
+                % 2. Cihaza Gönder (Volt cinsinden)
+                volts = mV_yeni / 1000;
+                
+                % --- MANUELE GÖRE DOĞRU KOMUT ---
+                % Manuel: :SOURce:VOLTage <değer>
+                komut = sprintf(':SOUR:VOLT %.3f', volts); 
+                
+                % Virgül -> Nokta değişimi (Hata -113'ü engeller)
+                komut = replace(komut, ',', '.');    
+                
+                writeline(app.LCR_Device, komut);
+                
+                app.DurumText.Value = "Genlik: " + mV_yeni + " mV";
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Button pushed function: VoltAzaltButon
+        function VoltAzaltButonPushed(app, event)
+         % --- AZALTMA (-) BUTONU (HP 4263B Manuel Uyumlu) ---
+            if isempty(app.LCR_Device); return; end
+
+            try
+                writeline(app.LCR_Device, '*CLS');
+                
+                mV_mevcut = app.VoltField.Value;
+                
+                % --- MANTIK ---
+                if mV_mevcut <= 20
+                    mV_yeni = 20;
+                elseif mV_mevcut <= 50
+                    mV_yeni = 20;
+                else
+                    mV_yeni = mV_mevcut - 50;
+                end
+                
+                % 1. Ekranı Güncelle
+                app.VoltField.Value = mV_yeni;
+                
+                % 2. Cihaza Gönder
+                volts = mV_yeni / 1000;
+                
+                % --- MANUELE GÖRE DOĞRU KOMUT ---
+                komut = sprintf(':SOUR:VOLT %.3f', volts);
+                komut = replace(komut, ',', '.');
+                
+                writeline(app.LCR_Device, komut);
+                
+                app.DurumText.Value = "Genlik: " + mV_yeni + " mV";
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Value changed function: VoltField
+        function VoltFieldValueChanged(app, event)
+          % --- MANUEL GİRİŞ (Sadece Bilgi Amaçlı Hesaplama) ---
+            if isempty(app.LCR_Device)
+                app.DurumText.Value = "UYARI: Cihaz bağlı değil!";
+                return;
+            end
+
+            try
+                % 1. Senin yazdığın ham değeri al
+                girilen_mV = app.VoltField.Value;
+                
+                % 2. Sınır Kontrolü (Sadece güvenlik için)
+                if girilen_mV > 1000; girilen_mV = 1000; end
+                if girilen_mV < 20; girilen_mV = 20; end
+                
+                % Ekrana düzeltilmiş (sınırlanmış) değeri geri yaz
+                app.VoltField.Value = girilen_mV;
+
+                % 3. Cihaza DİREKT gönder (Biz yuvarlamıyoruz, o yapsın)
+                volts = girilen_mV / 1000;
+                komut = sprintf(':SOUR:VOLT %.3f', volts);
+                komut = replace(komut, ',', '.'); % Nokta garantisi
+                
+                writeline(app.LCR_Device, '*CLS');
+                writeline(app.LCR_Device, komut);
+                
+                % 4. MESAJ İÇİN TAHMİN YAP
+                % Cihazın yapacağı işlemi taklit edip sadece ekrana yazıyoruz
+                tahmini_yuvarlanmis = 5 * round(girilen_mV / 5);
+                
+                if abs(girilen_mV - tahmini_yuvarlanmis) > 0.1
+                    % Eğer girdiğin sayı 5'in katı değilse bu mesaj çıkar:
+                    app.DurumText.Value = sprintf('Girdiğin: %g mV | Cihaz %d mV değerine yuvarladı.', girilen_mV, tahmini_yuvarlanmis);
+                else
+                    % Tam 5'in katıysa normal mesaj:
+                    app.DurumText.Value = "Voltaj: " + girilen_mV + " mV gönderildi.";
+                end
+                
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Value changed function: ModDropDown
+        function ModDropDownValueChanged(app, event)
+          % --- ANA MOD SEÇİMİ (Z, Y, R, G, L2 DAHİL) ---
+            if isempty(app.LCR_Device)
+                app.DurumText.Value = "UYARI: Cihaz bağlı değil!";
+                return;
+            end
+
+            try
+                % 1. Seçileni Al
+                secilen = app.ModDropDown.Value;
+                mod_str = strtrim(secilen); 
+                
+                % Varsayılan Değişkenler
+                func_cmd = 'FIMP';  % Varsayılan: Impedance Modu
+                calc1_cmd = '';     % Ana Parametre Komutu
+                yan_liste = {};     % Yan Kutuya Dolacaklar
+                
+                % 2. MOD MANTIĞINI KUR (Case Yapısı)
+                switch mod_str
+                    case {'Cp', 'Lp'} 
+                        % Paralel Modlar
+                        func_cmd = 'FADM'; 
+                        if contains(mod_str, 'L'); func_cmd = 'FIMP'; end % Lp aslında FIMP modunda da ölçülür ama manuel genelde FADM önerir. 4263B için standart FIMP'tir.
+                        % Düzeltme: 4263B'de Lp ve Cp için özel komutlar var.
+                        if strcmp(mod_str, 'Cp'); func_cmd = 'FADM'; end % Cp -> Paralel
+                        if strcmp(mod_str, 'Lp'); func_cmd = 'FIMP'; end % Lp -> Seri/Genel (Lp komutu FIMP içinde de çalışır)
+                        
+                        % NOT: En garantisi manueldeki gibi: Cp->FADM, Lp->FADM veya FIMP.
+                        % Biz standart şaşmayalım: P varsa FADM, S varsa FIMP diyelim.
+                        if contains(mod_str, 'p') || contains(mod_str, 'P')
+                             func_cmd = 'FADM'; 
+                        else
+                             func_cmd = 'FIMP';
+                        end
+                        
+                        calc1_cmd = upper(mod_str); % CP, LP
+                        if contains(mod_str, 'L')
+                             yan_liste = {'D', 'Q', 'G', 'Rp', 'Rdc'};
+                        else
+                             yan_liste = {'D', 'Q', 'G', 'Rp'};
+                        end
+
+                    case {'Cs', 'Ls'}
+                        % Seri Modlar
+                        func_cmd = 'FIMP';
+                        calc1_cmd = upper(mod_str); % CS, LS
+                        if contains(mod_str, 'L')
+                             yan_liste = {'D', 'Q', 'Rs', 'Rdc'};
+                        else
+                             yan_liste = {'D', 'Q', 'Rs'};
+                        end
+
+                    case 'Z' 
+                        % EMPEDANS (Büyüklük)
+                        func_cmd = 'FIMP';      % Impedance Modu
+                        calc1_cmd = 'MLIN';     % Module Linear (|Z|)
+                        yan_liste = {'Phase'};  % Yanına sadece Faz Açısı yakışır
+
+                    case 'Y'
+                        % ADMİTANS (Büyüklük)
+                        func_cmd = 'FADM';      % Admittance Modu
+                        calc1_cmd = 'MLIN';     % Module Linear (|Y|)
+                        yan_liste = {'Phase'};  % Yanına sadece Faz Açısı yakışır
+
+                    case 'R'
+                        % AC DİRENÇ (Reel Empedans)
+                        func_cmd = 'FIMP';      % Impedance Modu
+                        calc1_cmd = 'REAL';     % Reel Kısım (R)
+                        yan_liste = {'X'};      % Yanına Reactance (X) yakışır
+
+                    case 'G'
+                        % İLETKENLİK (Reel Admitans)
+                        func_cmd = 'FADM';      % Admittance Modu
+                        calc1_cmd = 'REAL';     % Reel Kısım (G)
+                        yan_liste = {'B'};      % Yanına Susceptance (B) yakışır
+                        
+                    
+                        case 'L2'
+                        % TRAFO / SECONDARY INDUCTANCE (Option 001)
+                        func_cmd = 'FIMP'; 
+                        calc1_cmd = 'L2'; 
+                        % Manuel Sayfa 5-10 Tablosuna göre L2'nin yanına gelenler:
+                        yan_liste = {'N', '1/N', 'M', 'R2', 'Q'};
+                        
+                    otherwise
+                        % Tanımsız durum
+                        func_cmd = 'FIMP';
+                        calc1_cmd = 'MLIN';
+                        yan_liste = {'D', 'Q'};
+                end
+
+                % 3. KOMUTLARI GÖNDER
+                writeline(app.LCR_Device, '*CLS');
+                
+                % Fonksiyonu Ayarla
+                writeline(app.LCR_Device, ":SENS:FUNC '" + func_cmd + "'");
+                
+                % Ana Parametreyi Ayarla
+                writeline(app.LCR_Device, ":CALC1:FORM " + calc1_cmd);
+                
+                % 4. YAN LİSTEYİ DOLDUR VE İLKİNİ SEÇ
+                app.YanParametreDropDown.Items = yan_liste;
+                app.YanParametreDropDown.Value = yan_liste{1};
+                
+                % İlk eleman için tetikleme yap (Aşağıdaki fonksiyonu çağırır gibi işlem yapalım)
+                % Ancak manuel olarak ilk komutu da gönderelim ki kutu boş kalmasın.
+                
+                % (Burada Z için Phase, R için X gibi komutların çevrilmesi lazım)
+                % Bunu YanParametreDropDownValueChanged halledecek ama
+                % açılışta hata vermesin diye varsayılan bir komut gönderelim:
+                
+                % Basit bir varsayılan gönderimi:
+                first_yan = yan_liste{1};
+                if strcmp(first_yan, 'Phase'); yan_cmd = 'PHASE';
+                elseif strcmp(first_yan, 'X') || strcmp(first_yan, 'B'); yan_cmd = 'IMAG';
+                else; yan_cmd = first_yan; end
+                
+                writeline(app.LCR_Device, ":CALC2:FORM " + yan_cmd);
+
+                app.DurumText.Value = "Mod: " + secilen + " (" + func_cmd + ":" + calc1_cmd + ")";
+
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Value changed function: YanParametreDropDown
+        function YanParametreDropDownValueChanged(app, event)
+  % --- YAN PARAMETRE (L2 ve TRAFO EKLENTİLİ) ---
+            if isempty(app.LCR_Device); return; end
+
+            try
+                secilen = app.YanParametreDropDown.Value;
+                main_mod = app.ModDropDown.Value;
+                
+                % 1. Rdc İÇİN ÖZEL MOD GEÇİŞİ (Önceki kodlardan hatırlarsın)
+                if strcmp(secilen, 'Rdc')
+                    try
+                         writeline(app.LCR_Device, ":SENS:FUNC 'DCR'"); % Önce DCR dene
+                    catch
+                         writeline(app.LCR_Device, ":SENS:FUNC 'FDC'"); % Olmazsa FDC
+                    end
+                    writeline(app.LCR_Device, ":CALC1:FORM RES");
+                    app.DurumText.Value = "MOD: DC Direnç (Rdc) moduna geçildi.";
+                    return;
+                end
+                
+                % 2. TERCÜMAN (Listeden Seçilen -> Cihaz Komutu)
+                % ---------------------------------------------
+                if strcmp(secilen, 'Phase')
+                    komut = 'PHASE';    
+                elseif strcmp(secilen, 'X') || strcmp(secilen, 'B')
+                    komut = 'IMAG';     
+                elseif strcmp(secilen, 'Rs') || strcmp(secilen, 'G')
+                    komut = 'REAL';     % (Moda göre Rs veya G olur)
+                elseif strcmp(secilen, 'Rp')
+                    komut = 'RP';       
+                    
+                % --- TRAFO (L2) PARAMETRELERİ ---
+                elseif strcmp(secilen, 'N')
+                    komut = 'TURNS';    % Turns Ratio (N)
+                elseif strcmp(secilen, '1/N')
+                    komut = 'INV';      % Reciprocal of N (1/N)
+                elseif strcmp(secilen, 'M')
+                    komut = 'MUT';      % Mutual Inductance (M)
+                elseif strcmp(secilen, 'R2')
+                    komut = 'R2';       % DC Resistance 2 (R2)
+                else
+                    komut = secilen;    % D, Q, L2 gibi olanlar aynen gider
+                end
+                
+                % 3. GÖNDER
+                writeline(app.LCR_Device, '*CLS');
+                writeline(app.LCR_Device, ":CALC2:FORM " + komut);
+                
+                app.DurumText.Value = "Yan Parametre: " + secilen + " -> " + komut;
+                
+            catch ME
+                app.DurumText.Value = "HATA: " + ME.message;
+            end
+        end
+
+        % Button pushed function: DisconnectButton
+        function DisconnectButtonPushed(app, event)
+        % --- SADECE BAĞLANTIYI KESME KODU ---
+            
+            % 1. Önce Timer'ı (Zamanlayıcıyı) Durdur ve Yok Et
+            % Bunu yapmazsan cihazı silerken program donar.
+            try
+                if ~isempty(app.MyTimer)
+                    if isvalid(app.MyTimer)
+                        stop(app.MyTimer);
+                    end
+                    delete(app.MyTimer);
+                end
+                app.MyTimer = []; % Timer değişkenini boşalt
+            catch
+            end
+            
+            % 2. Cihaz Bağlantısını Kopar
+            try
+                if ~isempty(app.LCR_Device) && isvalid(app.LCR_Device)
+                    % VISA bağlantısını silmek cihazı otomatik LOCAL moda alır.
+                    delete(app.LCR_Device);
+                end
+                app.LCR_Device = []; % Cihaz değişkenini boşalt
+                
+                app.DurumText.Value = "Bağlantı Kesildi.";
+                
+            catch ME
+                app.DurumText.Value = "Hata: " + ME.message;
+            end
+        end
+
+        % Callback function
+        function CanliBaslatButtonPushed(app, event)
+           % Button pushed function: CanliBaslatButton
+function CanliBaslatButtonPushed(app, event)
+    if isempty(app.LCR_Device)
+        app.DurumText.Value = "Önce Cihaza Bağlanın!";
+        return;
+    end
+
+    app.DurumText.Value = "Canlı akış başlatılıyor...";
+
+    try
+        % --- 1. CİHAZI SÜREKLİ ÖLÇÜM MODUNA AL (ÇOK ÖNEMLİ) ---
+        % Bu komutlar cihazı "Otomatik Tetikleme" moduna sokar.
+        % Bunu yapmazsak cihaz veri göndermez.
+        
+        writeline(app.LCR_Device, '*CLS');           % Hataları temizle
+        writeline(app.LCR_Device, ':TRIG:SOUR INT'); % Tetiklemeyi otomatiğe al
+        writeline(app.LCR_Device, ':INIT:CONT ON');  % Sürekli ölçümü aç
+        
+        % Eski birikmiş verileri temizle (Buffer Flush)
+        % Cihazın hafızasında kalan eski sayıları çöpe atıyoruz.
+        flush(app.LCR_Device, "input");
+        
+        pause(0.2); % Cihazın moda girmesi için çok kısa bekle
+
+        % --- 2. TİMER (ZAMANLAYICI) AYARLARI ---
+        
+        % Eğer eski bir timer açıksa önce onu kapat
+        if ~isempty(app.MyTimer) && isvalid(app.MyTimer)
+            stop(app.MyTimer);
+            delete(app.MyTimer);
+        end
+        
+        % Yeni Timer Oluştur (0.5 saniyede bir okur)
+        app.MyTimer = timer(...
+            'ExecutionMode', 'fixedRate', ...
+            'Period', 0.5, ...
+            'TimerFcn', @app.VeriOkumaDongusu); 
+            
+        % --- 3. BAŞLAT ---
+        start(app.MyTimer);
+        app.DurumText.Value = "Canlı veri akışı başladı...";
+        
+    catch ME
+        app.DurumText.Value = "HATA: " + ME.message;
+    end
+end
+        end
+
+        % Callback function
+        function DurdurButtonPushed(app, event)
+            % Button pushed function: DurdurButton
+function DurdurButtonPushed(app, event)
+    if ~isempty(app.MyTimer) && isvalid(app.MyTimer)
+        stop(app.MyTimer);
+        % Timer'ı silmeyelim, belki tekrar başlatırız diye sadece durdurduk.
+        % Ama silmek istersen delete(app.MyTimer); ekleyebilirsin.
+        app.DurumText.Value = "Akış durduruldu.";
+    else
+        app.DurumText.Value = "Zaten çalışan bir akış yok.";
+    end
+end
+        end
+
+        % Callback function
+        function ShortCorrButtonPushed(app, event)
+
+        end
+
+        % Callback function
+        function OpenCorrButtonPushed(app, event)
+         
+        end
+
+        % Button pushed function: OpenCalButton
+        function OpenCalButtonPushed(app, event)
+            writeline(app.LCR_Device, ':SENS:CORR:COLL:METH REFL2'); % Metodu seç
+        writeline(app.LCR_Device, ':SENS:CORR:COLL STAN1');     % OPEN'ı başlat
+        end
+
+        % Button pushed function: ShortCalButton
+        function ShortCalButtonPushed(app, event)
+     writeline(app.LCR_Device, ':SENS:CORR:COLL STAN2'); % SHORT'u başlat
+        end
+
+        % Callback function
+        function LoadCorrectionButtonPushed(app, event)
+            % Button pushed function: LoadCalButton
+function LoadCalButtonPushed(app, event)
+    % 1. Cihaz bağlı mı kontrol et
+    if isempty(app.LCR_Device)
+        uialert(app.UIFigure, 'Cihaz bağlı değil! Önce bağlanın.', 'Hata');
+        return;
+    end
+    
+    % 2. Kutudaki Değeri Al (Örn: 100 Ohm)
+    ref_ohm = app.LoadRefField.Value;
+    
+    % Değer 0 veya eksi olamaz
+    if ref_ohm <= 0
+        uialert(app.UIFigure, 'Lütfen geçerli bir direnç değeri girin (Örn: 100).', 'Hata');
+        return;
+    end
+
+    % 3. Kullanıcıyı Uyar (Onay İste)
+    mesaj = sprintf('Lütfen uçlara tam olarak %.2f Ohm değerindeki referans direnci bağlayın.', ref_ohm);
+    cevap = uiconfirm(app.UIFigure, mesaj, 'Load Kalibrasyonu', ...
+                      'Options', {'Hazır (Başlat)', 'İptal'}, ...
+                      'DefaultOption', 1, 'CancelOption', 2);
+
+    if strcmp(cevap, 'İptal')
+        return; % Vazgeçilirse çık
+    end
+
+    % 4. Kalibrasyonu Başlat
+    try
+        % Kullanıcıya bilgi ver (Label varsa kullanabilirsin)
+        app.DurumText.Value = "Load Kalibrasyonu yapılıyor... Lütfen bekleyin.";
+        drawnow; 
+        
+        % --- A. YÖNTEMİ SEÇ (REFL3 = Open + Short + Load) ---
+        writeline(app.LCR_Device, ':SENS:CORR:COLL:METH REFL3');
+        
+        % --- B. DEĞERİ TANIMLA ---
+        % Kutudan aldığımız sayıyı komuta gömüyoruz.
+        % Örn: 100 yazdıysan komut ':SENS:CORR:CKIT:STAN3 100,0' olur.
+        komut_tanimla = sprintf(':SENS:CORR:CKIT:STAN3 %g,0', ref_ohm);
+        writeline(app.LCR_Device, komut_tanimla);
+        
+        % --- C. ÖLÇÜMÜ TETİKLE ---
+        writeline(app.LCR_Device, ':SENS:CORR:COLL STAN3');
+        
+        % --- D. BEKLEME (Donmayı önlemek için pause kullanıyoruz) ---
+        % Load ölçümü hassas olduğu için 4 saniye bekletelim.
+        pause(4);
+        
+        % --- E. KAYDET VE AKTİF ET ---
+        writeline(app.LCR_Device, '*OPC?'); % İşlem bitti mi diye sor
+        try
+            readline(app.LCR_Device); % Cevabı okumayı dene (okuyamazsa geç)
+        catch
+        end
+        
+        writeline(app.LCR_Device, ':SENS:CORR:STAT ON'); % Düzeltmeyi aç
+
+        % Bitti
+        uialert(app.UIFigure, 'Load Kalibrasyonu Başarılı!', 'Tamam');
+        app.DurumText.Value = "Cihaz kalibre edildi.";
+        
+    catch Hata
+        uialert(app.UIFigure, 'Hata oluştu: ' + Hata.message, 'Hata');
+        app.DurumText.Value = "Hata oluştu.";
+    end
+end
+        end
+
+        % Callback function
+        function SpeedDropDownOpening(app, event)
+
+ 
+    % Seçilen değeri al (Short, Medium veya Long)
+    secilen = app.SpeedDropDown.Value; 
+
+    if isempty(app.LCR_Device)
+        return; % Cihaz yoksa dur
+    end
+
+    try
+        % 4263B için süreleri saniye olarak gönderiyoruz
+        switch secilen
+            case 'Short (Hızlı)'
+                % 25 milisaniye (En hızlı)
+                writeline(app.LCR_Device, ':SENS:FIMP:APER 0.025'); 
+                app.DurumText.Value = "Hız: SHORT (25ms) ayarlandı.";
+                
+            case 'Medium (Orta)'
+                % 65 milisaniye (Varsayılan)
+                writeline(app.LCR_Device, ':SENS:FIMP:APER 0.065'); 
+                app.DurumText.Value = "Hız: MEDIUM (65ms) ayarlandı.";
+                
+            case 'Long (Hassas)'
+                % 500 milisaniye (Yarım saniye - En hassas)
+                writeline(app.LCR_Device, ':SENS:FIMP:APER 0.5'); 
+                app.DurumText.Value = "Hız: LONG (500ms) ayarlandı.";
+        end
+        
+    catch Hata
+        app.DurumText.Value = "Hız değişemedi! Hata.";
+    end
+
+        end
+
+        % Callback function
+        function SpeedDropDownValueChanged(app, event)
+
+    % Value changed function: SpeedDropDown
+        function SpeedDropDownValueChanged(app, event)
+            % 1. Cihaz bağlı mı?
+            if isempty(app.LCR_Device)
+                return; 
+            end
+
+            try
+                % 2. Seçimi Al ('Short', 'Med' veya 'Long')
+                secilen = app.SpeedDropDown.Value;
+                
+                % 3. Komutu Gönder
+                switch secilen
+                    case 'Short'
+                         % 25ms (Hızlı)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.025');
+                         app.DurumText.Value = "Hız: SHORT (25ms)";
+                         
+                    case 'Med'
+                         % 65ms (Orta)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.065');
+                         app.DurumText.Value = "Hız: MED (65ms)";
+                         
+                    case 'Long'
+                         % 500ms (Hassas)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.500');
+                         app.DurumText.Value = "Hız: LONG (500ms)";
+                end
+                
+            catch
+                app.DurumText.Value = "Hata: Hız komutu gitmedi.";
+            end
+        end
+
+        end
+
+        % Value changed function: SpeedDropDown
+        function SpeedDropDownValueChanged2(app, event)
+    
+            % 1. Cihaz bağlı mı kontrol et
+            if isempty(app.LCR_Device)
+                return; 
+            end
+
+            try
+                % 2. Seçilen değeri al
+                secilen = app.SpeedDropDown.Value;
+                
+                % 3. Komutu Gönder
+                switch secilen
+                    case 'Short'
+                         % 25ms (Hızlı)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.025');
+                         app.DurumText.Value = "Hız: SHORT (25ms) - Seri Mod";
+                         
+                    case 'Med'
+                         % 65ms (Orta)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.065');
+                         app.DurumText.Value = "Hız: MED (65ms) - Standart";
+                         
+                    case 'Long'
+                         % 500ms (Hassas)
+                         writeline(app.LCR_Device, ':SENS:FIMP:APER 0.500');
+                         app.DurumText.Value = "Hız: LONG (500ms) - Yüksek Hassasiyet";
+                end
+                
+            catch
+                app.DurumText.Value = "Hata: Hız komutu gitmedi.";
+            end
+        endvalue = app.SpeedDropDown.Value;
+            
+        end
+
+        % Value changed function: TriggerDropDown
+        function TriggerDropDownValueChanged(app, event)
+ 
+    % --- HATA AYIKLAMA BAŞLANGICI ---
+    disp('-----------------------------------');
+    disp('1. Dropdown tetiklendi!');
+    
+    % 1. Cihaz kontrolü
+    if isempty(app.LCR_Device)
+        disp('❌ HATA: Cihaz bağlı değil (app.LCR_Device BOŞ). Önce bağlan!');
+        app.DurumText.Value = "HATA: Cihaz bağlı değil!";
+        return; 
+    else
+        disp('✅ Cihaz bağlantısı var görünüyor.');
+    end
+
+    try
+        % 2. Seçimi Al
+        secilen = app.TriggerDropDown.Value;
+        disp(['2. Seçilen Değer: >' secilen '<']); % >INT< gibi yazar, boşluk varsa görürüz.
+        
+        switch secilen
+            case 'Int'
+                 writeline(app.LCR_Device, ':TRIG:SOUR INT');
+                 writeline(app.LCR_Device, ':INIT:CONT ON');
+                 disp('-> INT komutu gönderildi.');
+                 app.DurumText.Value = "Mod: Internal Trigger Dahili";
+                 
+            case 'Man'
+                 writeline(app.LCR_Device, ':TRIG:SOUR BUS');
+                 writeline(app.LCR_Device, ':INIT:CONT ON');
+                 disp('-> MAN (BUS) komutu gönderildi.');
+                 app.DurumText.Value = "Mod: MAN (BUS)";
+                 
+            case 'EXT'
+                 writeline(app.LCR_Device, ':TRIG:SOUR EXT');
+                 writeline(app.LCR_Device, ':INIT:CONT ON');
+                 disp('-> EXT komutu gönderildi.');
+                 app.DurumText.Value = "Mod: External Harici";
+                 
+            otherwise
+                disp('❌ HATA: Case eşleşmedi! Kodda bu isim yok.');
+        end
+        
+    catch ME
+        disp(['❌ KRİTİK HATA: ' ME.message]);
+        app.DurumText.Value = "Hata: " + ME.message;
+    end
+    disp('-----------------------------------');
+        
+        end
+
+        % Value changed function: DelayField
+        function DelayFieldValueChanged(app, event)
+
+    if isempty(app.LCR_Device)
+        return; 
+    end
+
+    try
+        % 1. Kullanıcının girdiği süreyi al
+        saniye = app.DelayField.Value;
+        
+        % 2. 9.999 Sınırını Uygula (10 yazsan da 9.999 yapar)
+        if saniye > 9.999
+            saniye = 9.999; 
+            app.DelayField.Value = 9.999; 
+        end
+        if saniye < 0; saniye = 0; end
+        
+        % --- KRİTİK DÜZELTME BURADA ---
+        % MATLAB'ın Timeout süresini (Sabrını), Gecikme süresinden 
+        % 3 saniye daha fazla yapıyoruz. Böylece donmaz.
+        % Örn: Gecikme 10s ise, Sabır 13s olur.
+        app.LCR_Device.Timeout = saniye + 3;
+        % ------------------------------
+        
+        % 3. Komutu Gönder
+        komut = sprintf(':TRIG:DEL %.3f', saniye);
+        komut = replace(komut, ',', '.');
+        writeline(app.LCR_Device, komut);
+        
+        app.DurumText.Value = "Gecikme: " + num2str(saniye) + " sn (Timeout güncellendi).";
+        
+    catch Hata
+        app.DurumText.Value = "Hata: " + Hata.message;
+    end
+
+        
+        end
+
+        % Drop down opening function: PrimaryDropDown
+        function PrimaryDropDownOpening(app, event)
+   
+   
+
+        end
+
+        % Value changed function: PrimaryDropDown
+        function PrimaryDropDownValueChanged(app, event)
+        
+
+    if isempty(app.LCR_Device); return; end
+    
+    try
+        secilen = app.PrimaryDropDown.Value;
+        s_list = {}; 
+        unit1 = ''; 
+
+        % --- 1. HEM CİHAZ KOMUTLARI HEM LİSTE VE BİRİMLER ---
+        switch secilen
+            case 'Z'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FIMP'");
+                writeline(app.LCR_Device, ":CALC1:FORM MLIN");
+                s_list = {'Theta'}; unit1 = 'Ohm (Ω)';
+            case 'Y'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FADM'");
+                writeline(app.LCR_Device, ":CALC1:FORM MLIN");
+                s_list = {'Theta'}; unit1 = 'Siemens (S)';
+            case 'R'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FIMP'");
+                writeline(app.LCR_Device, ":CALC1:FORM REAL");
+                s_list = {'X'}; unit1 = 'Ohm (Ω)';
+            case 'G'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FADM'");
+                writeline(app.LCR_Device, ":CALC1:FORM REAL");
+                s_list = {'B'}; unit1 = 'Siemens (S)';
+            case 'Cp'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FADM'");
+                writeline(app.LCR_Device, ":CALC1:FORM CP");
+                s_list = {'D', 'Q', 'G', 'Rp'}; unit1 = 'Farad (F)';
+            case 'Cs'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FIMP'");
+                writeline(app.LCR_Device, ":CALC1:FORM CS");
+                s_list = {'D', 'Q', 'Rs'}; unit1 = 'Farad (F)';
+            case 'Lp'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FADM'");
+                writeline(app.LCR_Device, ":CALC1:FORM LP");
+                s_list = {'D', 'Q', 'G', 'Rp', 'Rdc'}; unit1 = 'Henry (H)';
+            case 'Ls'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FIMP'");
+                writeline(app.LCR_Device, ":CALC1:FORM LS");
+                s_list = {'D', 'Q', 'Rs', 'Rdc'}; unit1 = 'Henry (H)';
+            case 'L2'
+                writeline(app.LCR_Device, ":SENS:FUNC 'FIMP'");
+                writeline(app.LCR_Device, ":CALC1:FORM L2");
+                s_list = {'N', '1/N', 'M', 'R2'}; unit1 = 'Henry (H)';
+        end
+        
+        % --- 2. UI GÜNCELLEME ---
+        app.Ref1UnitLabel.Text = unit1; % Birinci kutunun yanındaki label
+        app.SecondaryDropDown.Items = s_list; % Yan listeyi doldur
+        app.SecondaryDropDown.Value = s_list{1}; % İlk elemanı seç
+        
+        % --- 3. SECONDARY KODUNU TETİKLE --- 
+        % Bu satır Label4'ün (Ref2UnitLabel) anında değişmesini sağlar
+        app.SecondaryDropDownValueChanged([]); 
+        
+        % Ölçümün ekranda akmaya devam etmesi için tetikleme
+        writeline(app.LCR_Device, ':INIT:CONT ON');
+        
+        app.DurumText.Value = "Mod: " + secilen + " (" + unit1 + ")";
+        drawnow; 
+        
+    catch ME
+        app.DurumText.Value = "HATA: " + ME.message;
+    end
+
+    
+
+        end
+
+        % Value changed function: SecondaryDropDown
+        function SecondaryDropDownValueChanged(app, event)
+
+
+    if isempty(app.LCR_Device); return; end
+    
+    try
+        secilen_s = app.SecondaryDropDown.Value;
+        unit2 = '---'; % Varsayılan (D ve Q gibi birimsizler için)
+        cmd = 'D';     % Varsayılan komut
+
+        % --- 1. HEM BİRİMİ HEM KOMUTU BELİRLE ---
+        switch secilen_s
+            case 'Theta'
+                unit2 = 'Derece (°)'; cmd = 'PHASE';
+            case 'X'
+                unit2 = 'Ohm (Ω)';    cmd = 'IMAG';
+            case 'B'
+                unit2 = 'Siemens (S)'; cmd = 'IMAG';
+            case 'Rs'
+                unit2 = 'Ohm (Ω)';    cmd = 'RS';
+            case 'Rp'
+                unit2 = 'Ohm (Ω)';    cmd = 'RP';
+            case 'Rdc'
+                unit2 = 'Ohm (Ω)';    cmd = 'RDC';
+            case 'R2'
+                unit2 = 'Ohm (Ω)';    cmd = 'R2';
+            case 'M'
+                unit2 = 'Henry (H)';  cmd = 'M';
+            case 'D'
+                unit2 = '---';        cmd = 'D';
+            case 'Q'
+                unit2 = '---';        cmd = 'Q';
+            case 'N'
+                unit2 = '---';        cmd = 'N';
+            case '1/N'
+                unit2 = '---';        cmd = 'INVN';
+        end
+        
+        % --- 2. UI GÜNCELLEME (Birim Etiketi) ---
+        app.Ref2UnitLabel.Text = unit2;
+        
+        % --- 3. CİHAZ KOMUTLARI ---
+        writeline(app.LCR_Device, ":CALC2:FORM " + cmd);
+        writeline(app.LCR_Device, ':INIT:CONT ON'); % Ölçümü tazele
+        
+        app.DurumText.Value = "Secondary: " + secilen_s + " (" + unit2 + ")";
+        
+    catch ME
+        app.DurumText.Value = "HATA (Sec): " + ME.message;
+    end
+
+        end
+
+        % Value changed function: Ref1Field
+        function Ref1FieldValueChanged(app, event)
+            value = app.Ref1Field.Value;
+            
+        end
+
+        % Value changed function: Switch2
+        function Switch2ValueChanged(app, event)
+
+    if isempty(app.LCR_Device); return; end
+    
+    durum = app.Switch2.Value; % 'On' veya 'Off'
+    
+    try
+        if strcmp(durum, 'On')
+            % --- 1. REFERANS DEĞERLERİ GÖNDER ---
+            writeline(app.LCR_Device, sprintf(':DATA REF1, %.6f', app.Ref1Field.Value));
+            writeline(app.LCR_Device, sprintf(':DATA REF2, %.6f', app.Ref2Field.Value));
+            
+            % --- 2. REF 1 İÇİN TİP AYARLA (Primary) ---
+            % GrupRef1 içindeki seçime bakıyoruz
+            if app.Ref1_Percent.Value == true
+                writeline(app.LCR_Device, ":CALC1:MATH:EXPR:NAME DEV"); % ABS
+            else
+                writeline(app.LCR_Device, ":CALC1:MATH:EXPR:NAME PCNT"); % Yüzde
+            end
+            
+            % --- 3. REF 2 İÇİN TİP AYARLA (Secondary) ---
+            % GrupRef2 içindeki seçime bakıyoruz (Bağımsız!)
+            if app.Ref2_ABS.Value == true
+                writeline(app.LCR_Device, ":CALC2:MATH:EXPR:NAME DEV"); % ABS
+            else
+                writeline(app.LCR_Device, ":CALC2:MATH:EXPR:NAME PCNT"); % Yüzde
+            end
+            
+            % --- 4. HESAPLAMALARI BAŞLAT ---
+            writeline(app.LCR_Device, ":CALC1:MATH:STAT ON");
+            writeline(app.LCR_Device, ":CALC2:MATH:STAT ON");
+            
+            % Arayüzü Kilitle
+            app.Ref1Field.Enable = 'off';
+            app.Ref2Field.Enable = 'off';
+            app.GrupRef1.Enable = 'off'; % Değiştirmesinler diye kilitle
+            app.GrupRef2.Enable = 'off';
+            
+            app.DurumText.Value = "Sapma Modu Aktif (Karışık Tip)";
+            
+        else
+            % --- KAPAT ---
+            writeline(app.LCR_Device, ":CALC1:MATH:STAT OFF");
+            writeline(app.LCR_Device, ":CALC2:MATH:STAT OFF");
+            
+            % Kilitleri Aç
+            app.Ref1Field.Enable = 'on';
+            app.Ref2Field.Enable = 'on';
+            app.GrupRef1.Enable = 'on';
+            app.GrupRef2.Enable = 'on';
+            
+            app.DurumText.Value = "Normal Mod";
+        end
+        
+        writeline(app.LCR_Device, ':INIT:CONT ON');
+        
+    catch ME
+        app.Switch2.Value = 'Off'; 
+        app.DurumText.Value = "Hata: " + ME.message;
+   
+end
+        end
+
+        % Button pushed function: SapmaVeriCekButon
+        function SapmaVeriCekButonButtonPushed(app, event)
+
+
+    if isempty(app.LCR_Device); return; end
+    
+    % Sadece Switch2 AÇIK ise veri çekelim
+    if strcmp(app.Switch2.Value, 'Off')
+        app.DurumText.Value = "Önce Sapma Switch'ini açmalısın!";
+        return;
+    end
+    
+    try
+        % 1. Cihazdan veri paketini al (Örn: "0, +1.234E-05, +4.567E-02")
+        ham_veri = writeread(app.LCR_Device, ":FETC?"); 
+        degerler = str2num(ham_veri); 
+        
+        % 2. Değerleri doğru sırayla al
+        % degerler(1) -> Durum kodudur (Genelde 0) - Bunu atlıyoruz.
+        % degerler(2) -> PRIMARY DEĞER (Ref1 için sonuç)
+        % degerler(3) -> SECONDARY DEĞER (Ref2 için sonuç)
+        
+        if length(degerler) >= 3
+            app.SapmaSonuc1.Value = degerler(2); % Düzeltildi: 1 yerine 2
+            app.SapmaSonuc2.Value = degerler(3); % Düzeltildi: 2 yerine 3
+            
+            app.DurumText.Value = "Sapma verisi güncellendi: " + datestr(now, 'HH:MM:SS');
+        else
+            % Eğer cihaz eski modda kalmışsa ve sadece 2 veri gönderdiyse:
+            app.DurumText.Value = "Eksik veri paketi alındı!";
+        end
+        
+    catch ME
+        app.DurumText.Value = "Hata: " + ME.message;
+    end
+
+        end
+
+        % Value changed function: SapmaSonuc2
+        function SapmaSonuc2ValueChanged(app, event)
+            value = app.SapmaSonuc2.Value;
+            
+        end
+
+        % Value changed function: DCBiasKnob
+        function DCBiasKnobValueChanged(app, event)
+            value = app.DCBiasKnob.Value;
+          
+    if isempty(app.LCR_Device); return; end
+    
+    secilen = app.DCBiasKnob.Value; % Üzerinde yazan yazı (Örn: '1.5V Int')
+    
+    try
+        switch secilen
+            case 'Off'
+                % Sadece kapatmak yeterli
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:STAT OFF');
+                app.DurumText.Value = "DC Bias: KAPALI";
+                
+            case 'Ext'
+                % Kaynağı External yap ve aç
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:SOUR EXT');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:STAT ON');
+                app.DurumText.Value = "DC Bias: HARİCİ (External)";
+                
+            case '0V Int'
+                % Kaynak İç, Voltaj 0V
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:SOUR INT');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS 0');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:STAT ON');
+                app.DurumText.Value = "DC Bias: 0V (Dahili)";
+                
+            case '1.5V Int'
+                % Kaynak İç, Voltaj 1.5V
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:SOUR INT');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS 1.5');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:STAT ON');
+                app.DurumText.Value = "DC Bias: 1.5V (Dahili)";
+                
+            case '2V Int'
+                % Kaynak İç, Voltaj 2V
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:SOUR INT');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS 2');
+                writeline(app.LCR_Device, ':SOUR:VOLT:OFFS:STAT ON');
+                app.DurumText.Value = "DC Bias: 2V (Dahili)";
+        end
+        
+    catch ME
+        app.DurumText.Value = "Hata (Bias): " + ME.message;
+    
+end
+        end
+
+        % Value changed function: DeviationPaneliSwitch
+        function DeviationPaneliSwitchValueChanged(app, event)
+            value = app.DeviationPaneliSwitch.Value;
+      
+    value = app.DeviationPaneliSwitch.Value; % Switch'in durumu ('On' veya 'Off')
+    
+    if strcmp(value, 'On')
+        % Switch AÇIK ise Paneli GÖSTER
+        app.DeviationSapmaPanel.Visible = 'on'; 
+        % Not: DeviationPanel yerine senin panelin adı neyse onu yaz!
+    else
+        % Switch KAPALI ise Paneli GİZLE
+        app.DeviationSapmaPanel.Visible = 'off';
+        
+        % Ekstra Güvenlik: Panel gizlendiğinde içindeki sapma hesabını da durdurmak istersen:
+        if strcmp(app.Switch2.Value, 'on')
+             app.Switch2.Value = 'off'; 
+             Switch2ValueChanged(app, event); % Switch2'nin kapatma kodunu tetikle
+        end
+    end
+
+        end
+
+        % Button pushed function: AyarlariCekButon
+        function AyarlariCekButonButtonPushed(app, event)
+          
+  
+    if isempty(app.LCR_Device); 
+        app.DurumText.Value = "Hata: Cihaz bağlı değil!";
+        return; 
+    end
+
+    app.DurumText.Value = "Cihaz ayarları okunuyor...";
+    
+    try
+        % 1. Cihazdan TOPLU durum bilgisini al (*LRN?)
+        % Cevap şuna benzer: ":FREQ +1.00000E+03;:VOLT +1.00000E+00;..."
+        lcr_yanit = writeread(app.LCR_Device, "*LRN?");
+        
+        % --- EKLENEN KISIM: Ham veriyi TextArea2'ye yaz ---
+        % Noktalı virgülleri (;) alt satıra çevirerek listele
+        app.TextArea2.Value = replace(lcr_yanit, ';', sprintf('\n'));
+        
+        % 2. Cevabı noktalı virgüle (;) göre parçalara ayır
+        komutlar = split(lcr_yanit, ';');
+        
+        % Değişkenleri baştan tanımlayalım (Bias mantığı için gerekli)
+        bias_stat = -1; bias_sour = ''; bias_volt = -1;
+        
+        % 3. Her bir parçayı incele
+        for i = 1:length(komutlar)
+            cmd = strtrim(komutlar{i}); % Boşlukları temizle
+            
+            % --- A) FREKANS AYARI (:FREQ) ---
+            if contains(cmd, ':FREQ') && ~contains(cmd, 'TEST')
+                % Sayıyı çek (Örn: 1000.0)
+                freq_val = sscanf(cmd, ":FREQ %f");
+                if isempty(freq_val); freq_val = sscanf(cmd, "FREQ %f"); end
+                
+                % Dropdown'u güncelle
+                if     freq_val == 100;    app.FrekansDropDown.Value = '100Hz';
+                elseif freq_val == 120;    app.FrekansDropDown.Value = '120Hz';
+                elseif freq_val == 1000;   app.FrekansDropDown.Value = '1kHz';
+                elseif freq_val == 10000;  app.FrekansDropDown.Value = '10kHz';
+                elseif freq_val == 100000; app.FrekansDropDown.Value = '100kHz';
+                end
+            end
+            
+            % --- B) GENLİK (VOLTAJ) AYARI (:VOLT) ---
+            if contains(cmd, ':VOLT') && ~contains(cmd, 'OFFS')
+                volt_val = sscanf(cmd, ":VOLT %f");
+                if isempty(volt_val); volt_val = sscanf(cmd, "VOLT %f"); end
+                
+                if ~isempty(volt_val)
+                    app.GenlikmV.Value = volt_val * 1000; % V -> mV yap
+                end
+            end
+            
+            % --- C) ÖLÇÜM MODU (:FUNC:IMP) ---
+            if contains(cmd, ':FUNC:IMP')
+                % Örn: ":FUNC:IMP CPD" (Virgüllü veya virgülsüz olabilir)
+                temp = split(cmd, ' '); % ":FUNC:IMP" ile "CPD" yi ayır
+                if length(temp) >= 2
+                    mod_str = temp{2}; % "CPD" veya "CP,D" kısmı
+                    
+                    % Virgül yoksa biz manuel ayırırız (Agilent bazen bitişik atar)
+                    if contains(mod_str, ',')
+                        parts = split(mod_str, ',');
+                        ana = parts{1}; ikincil = parts{2};
+                    else
+                        ana = mod_str(1:2); % İlk 2 harf (CP, LS vs.)
+                        ikincil = mod_str(3:end); % Kalan (D, Q vs.)
+                    end
+                    
+                    % Primary Dropdown (Cs, Cp, Ls...)
+                    for k = 1:length(app.OlcumModu.Items)
+                        if strcmpi(app.OlcumModu.Items{k}, ana)
+                            app.OlcumModu.Value = app.OlcumModu.Items{k};
+                        end
+                    end
+                    % Secondary Dropdown (D, Q, R...)
+                    for k = 1:length(app.DropDown.Items)
+                        if strcmpi(app.DropDown.Items{k}, ikincil)
+                            app.DropDown.Value = app.DropDown.Items{k};
+                        end
+                    end
+                end
+            end
+            
+            % --- D) TRIGGER AYARI (:TRIG) ---
+            if contains(cmd, ':TRIG') && ~contains(cmd, 'DEL')
+                if contains(cmd, 'INT'); app.TriggerDropDown.Value = 'Int'; end
+                if contains(cmd, 'EXT'); app.TriggerDropDown.Value = 'Ext'; end
+                if contains(cmd, 'BUS'); app.TriggerDropDown.Value = 'Man'; end
+            end
+            
+            % --- E) DC BIAS BİLGİLERİNİ TOPLA ---
+            % Bias knobunu ayarlamak için 3 bilgiye ihtiyacımız var:
+            % 1. Açık mı? (:STAT) 2. Kaynak ne? (:SOUR) 3. Voltaj ne? (OFFS)
+            if contains(cmd, ':SOUR:VOLT:OFFS')
+                if contains(cmd, ':STAT')
+                     bias_stat = sscanf(cmd, ":SOUR:VOLT:OFFS:STAT %f");
+                elseif contains(cmd, ':SOUR')
+                     if contains(cmd, 'INT'); bias_sour = 'INT'; else; bias_sour = 'EXT'; end
+                else
+                     bias_volt = sscanf(cmd, ":SOUR:VOLT:OFFS %f");
+                end
+            end
+        end
+        
+        % --- F) DC BIAS KNOB'UNU AYARLA ---
+        % Topladığımız bilgilerle Knob'u doğru yere çevirelim
+        if bias_stat == 0
+            app.DCBiasKnob.Value = 'Off';
+        elseif bias_stat == 1 && strcmp(bias_sour, 'EXT')
+            app.DCBiasKnob.Value = 'Ext';
+        elseif bias_stat == 1 && strcmp(bias_sour, 'INT')
+            % Voltaj değerine bak (0, 1.5, 2)
+            if abs(bias_volt - 0) < 0.1;   app.DCBiasKnob.Value = '0V Int';
+            elseif abs(bias_volt - 1.5) < 0.1; app.DCBiasKnob.Value = '1.5V Int';
+            elseif abs(bias_volt - 2.0) < 0.1; app.DCBiasKnob.Value = '2V Int';
+            end
+        end
+        
+        app.DurumText.Value = "Tüm ayarlar cihazdan çekildi.";
+        
+    catch ME
+        app.DurumText.Value = "Veri çekme hatası: " + ME.message;
+    end
+
+
+        end
+    end
+
+    % Component initialization
+    methods (Access = private)
+
+        % Create UIFigure and components
+        function createComponents(app)
+
+            % Create UIFigure and hide until all components are created
+            app.UIFigure = uifigure('Visible', 'off');
+            app.UIFigure.Position = [100 100 1194 707];
+            app.UIFigure.Name = 'MATLAB App';
+            app.UIFigure.CloseRequestFcn = createCallbackFcn(app, @UIFigureCloseRequest, true);
+
+            % Create lmModuDropDownLabel
+            app.lmModuDropDownLabel = uilabel(app.UIFigure);
+            app.lmModuDropDownLabel.HorizontalAlignment = 'right';
+            app.lmModuDropDownLabel.Position = [14 594 73 22];
+            app.lmModuDropDownLabel.Text = 'Ölçüm Modu';
+
+            % Create ModDropDown
+            app.ModDropDown = uidropdown(app.UIFigure);
+            app.ModDropDown.Items = {'Cp', 'Cs', 'Lp ', 'Ls', 'Z', 'Y', 'R', 'G', 'L2'};
+            app.ModDropDown.ValueChangedFcn = createCallbackFcn(app, @ModDropDownValueChanged, true);
+            app.ModDropDown.Position = [102 594 100 22];
+            app.ModDropDown.Value = 'Cp';
+
+            % Create BaglanButton
+            app.BaglanButton = uibutton(app.UIFigure, 'push');
+            app.BaglanButton.ButtonPushedFcn = createCallbackFcn(app, @BaglanButtonPushed, true);
+            app.BaglanButton.BackgroundColor = [0 0 0];
+            app.BaglanButton.FontColor = [1 1 0];
+            app.BaglanButton.Position = [514 663 100 22];
+            app.BaglanButton.Text = 'Cihaza Bağlan';
+
+            % Create BaslatButton
+            app.BaslatButton = uibutton(app.UIFigure, 'push');
+            app.BaslatButton.ButtonPushedFcn = createCallbackFcn(app, @BaslatButtonPushed, true);
+            app.BaslatButton.BackgroundColor = [0.651 0.651 0.651];
+            app.BaslatButton.Position = [396 505 100 22];
+            app.BaslatButton.Text = 'Başlat';
+
+            % Create TextAreaLabel
+            app.TextAreaLabel = uilabel(app.UIFigure);
+            app.TextAreaLabel.HorizontalAlignment = 'right';
+            app.TextAreaLabel.Position = [41 162 55 22];
+            app.TextAreaLabel.Text = 'Text Area';
+
+            % Create DurumText
+            app.DurumText = uitextarea(app.UIFigure);
+            app.DurumText.Position = [112 76 192 100];
+
+            % Create FrekansDropDownLabel
+            app.FrekansDropDownLabel = uilabel(app.UIFigure);
+            app.FrekansDropDownLabel.HorizontalAlignment = 'right';
+            app.FrekansDropDownLabel.Position = [313 635 48 22];
+            app.FrekansDropDownLabel.Text = 'Frekans';
+
+            % Create FrekansDropDown
+            app.FrekansDropDown = uidropdown(app.UIFigure);
+            app.FrekansDropDown.Items = {'100Hz', '120Hz', '1KHz', '10KHz', '20KHz', '100KHz'};
+            app.FrekansDropDown.DropDownOpeningFcn = createCallbackFcn(app, @FrekansDropDownOpening, true);
+            app.FrekansDropDown.ValueChangedFcn = createCallbackFcn(app, @FrekansDropDownValueChanged, true);
+            app.FrekansDropDown.Position = [376 635 100 22];
+            app.FrekansDropDown.Value = '100Hz';
+
+            % Create GenlikmVEditFieldLabel
+            app.GenlikmVEditFieldLabel = uilabel(app.UIFigure);
+            app.GenlikmVEditFieldLabel.HorizontalAlignment = 'right';
+            app.GenlikmVEditFieldLabel.Position = [292 569 60 22];
+            app.GenlikmVEditFieldLabel.Text = 'Genlik mV';
+
+            % Create VoltField
+            app.VoltField = uieditfield(app.UIFigure, 'numeric');
+            app.VoltField.ValueChangedFcn = createCallbackFcn(app, @VoltFieldValueChanged, true);
+            app.VoltField.Position = [367 569 100 22];
+
+            % Create VoltArtirButon
+            app.VoltArtirButon = uibutton(app.UIFigure, 'push');
+            app.VoltArtirButon.ButtonPushedFcn = createCallbackFcn(app, @VoltArtirButonPushed, true);
+            app.VoltArtirButon.Position = [495 594 100 22];
+            app.VoltArtirButon.Text = '+';
+
+            % Create VoltAzaltButon
+            app.VoltAzaltButon = uibutton(app.UIFigure, 'push');
+            app.VoltAzaltButon.ButtonPushedFcn = createCallbackFcn(app, @VoltAzaltButonPushed, true);
+            app.VoltAzaltButon.Position = [495 560 100 22];
+            app.VoltAzaltButon.Text = '-';
+
+            % Create YanParametreLabel
+            app.YanParametreLabel = uilabel(app.UIFigure);
+            app.YanParametreLabel.HorizontalAlignment = 'right';
+            app.YanParametreLabel.Position = [-6 552 85 22];
+            app.YanParametreLabel.Text = 'Yan Parametre';
+
+            % Create YanParametreDropDown
+            app.YanParametreDropDown = uidropdown(app.UIFigure);
+            app.YanParametreDropDown.Items = {'D', 'Q', 'G', 'Rp'};
+            app.YanParametreDropDown.ValueChangedFcn = createCallbackFcn(app, @YanParametreDropDownValueChanged, true);
+            app.YanParametreDropDown.Position = [94 552 100 22];
+            app.YanParametreDropDown.Value = 'D';
+
+            % Create GPIBAdresiEditFieldLabel
+            app.GPIBAdresiEditFieldLabel = uilabel(app.UIFigure);
+            app.GPIBAdresiEditFieldLabel.HorizontalAlignment = 'right';
+            app.GPIBAdresiEditFieldLabel.Position = [4 684 70 22];
+            app.GPIBAdresiEditFieldLabel.Text = 'GPIB Adresi';
+
+            % Create GPIBAdresField
+            app.GPIBAdresField = uieditfield(app.UIFigure, 'text');
+            app.GPIBAdresField.Position = [89 684 123 22];
+            app.GPIBAdresField.Value = 'GPIB0::17::INSTR';
+
+            % Create DisconnectButton
+            app.DisconnectButton = uibutton(app.UIFigure, 'push');
+            app.DisconnectButton.ButtonPushedFcn = createCallbackFcn(app, @DisconnectButtonPushed, true);
+            app.DisconnectButton.BackgroundColor = [1 0 0];
+            app.DisconnectButton.FontColor = [1 1 1];
+            app.DisconnectButton.Position = [514 635 100 22];
+            app.DisconnectButton.Text = 'Bağlantıyı Kes';
+
+            % Create OpenCalButton
+            app.OpenCalButton = uibutton(app.UIFigure, 'push');
+            app.OpenCalButton.ButtonPushedFcn = createCallbackFcn(app, @OpenCalButtonPushed, true);
+            app.OpenCalButton.Position = [704 663 103 22];
+            app.OpenCalButton.Text = 'Open Correction';
+
+            % Create ShortCalButton
+            app.ShortCalButton = uibutton(app.UIFigure, 'push');
+            app.ShortCalButton.ButtonPushedFcn = createCallbackFcn(app, @ShortCalButtonPushed, true);
+            app.ShortCalButton.Position = [704 635 102 22];
+            app.ShortCalButton.Text = 'Short Correction';
+
+            % Create lmHzDropDownLabel
+            app.lmHzDropDownLabel = uilabel(app.UIFigure);
+            app.lmHzDropDownLabel.HorizontalAlignment = 'right';
+            app.lmHzDropDownLabel.Position = [637 582 64 22];
+            app.lmHzDropDownLabel.Text = 'Ölçüm Hızı';
+
+            % Create SpeedDropDown
+            app.SpeedDropDown = uidropdown(app.UIFigure);
+            app.SpeedDropDown.Items = {'Short', 'Med', 'Long'};
+            app.SpeedDropDown.ValueChangedFcn = createCallbackFcn(app, @SpeedDropDownValueChanged2, true);
+            app.SpeedDropDown.Position = [716 582 100 22];
+            app.SpeedDropDown.Value = 'Short';
+
+            % Create TriggerDropDownLabel
+            app.TriggerDropDownLabel = uilabel(app.UIFigure);
+            app.TriggerDropDownLabel.HorizontalAlignment = 'right';
+            app.TriggerDropDownLabel.Position = [645 552 43 22];
+            app.TriggerDropDownLabel.Text = 'Trigger';
+
+            % Create TriggerDropDown
+            app.TriggerDropDown = uidropdown(app.UIFigure);
+            app.TriggerDropDown.Items = {'Int', 'Man', 'Ext'};
+            app.TriggerDropDown.ValueChangedFcn = createCallbackFcn(app, @TriggerDropDownValueChanged, true);
+            app.TriggerDropDown.Position = [703 552 100 22];
+            app.TriggerDropDown.Value = 'Int';
+
+            % Create DelaysaniyeLabel
+            app.DelaysaniyeLabel = uilabel(app.UIFigure);
+            app.DelaysaniyeLabel.HorizontalAlignment = 'right';
+            app.DelaysaniyeLabel.Position = [149 463 82 22];
+            app.DelaysaniyeLabel.Text = 'Delay (saniye)';
+
+            % Create DelayField
+            app.DelayField = uieditfield(app.UIFigure, 'numeric');
+            app.DelayField.Limits = [0 10];
+            app.DelayField.ValueDisplayFormat = '%.3f';
+            app.DelayField.ValueChangedFcn = createCallbackFcn(app, @DelayFieldValueChanged, true);
+            app.DelayField.Position = [246 463 100 22];
+
+            % Create DeviationSapmaPanel
+            app.DeviationSapmaPanel = uipanel(app.UIFigure);
+            app.DeviationSapmaPanel.Title = 'Deviation Sapma';
+            app.DeviationSapmaPanel.Position = [752 -1 380 451];
+
+            % Create Ref1EditFieldLabel
+            app.Ref1EditFieldLabel = uilabel(app.DeviationSapmaPanel);
+            app.Ref1EditFieldLabel.HorizontalAlignment = 'right';
+            app.Ref1EditFieldLabel.Position = [14 396 29 22];
+            app.Ref1EditFieldLabel.Text = 'Ref1';
+
+            % Create Ref1Field
+            app.Ref1Field = uieditfield(app.DeviationSapmaPanel, 'numeric');
+            app.Ref1Field.ValueChangedFcn = createCallbackFcn(app, @Ref1FieldValueChanged, true);
+            app.Ref1Field.Position = [59 396 100 22];
+
+            % Create Ref2EditFieldLabel
+            app.Ref2EditFieldLabel = uilabel(app.DeviationSapmaPanel);
+            app.Ref2EditFieldLabel.HorizontalAlignment = 'right';
+            app.Ref2EditFieldLabel.Position = [14 362 29 22];
+            app.Ref2EditFieldLabel.Text = 'Ref2';
+
+            % Create Ref2Field
+            app.Ref2Field = uieditfield(app.DeviationSapmaPanel, 'numeric');
+            app.Ref2Field.Position = [59 362 100 22];
+
+            % Create Switch2Label
+            app.Switch2Label = uilabel(app.DeviationSapmaPanel);
+            app.Switch2Label.HorizontalAlignment = 'center';
+            app.Switch2Label.Position = [58 178 47 22];
+            app.Switch2Label.Text = 'Switch2';
+
+            % Create Switch2
+            app.Switch2 = uiswitch(app.DeviationSapmaPanel, 'slider');
+            app.Switch2.ValueChangedFcn = createCallbackFcn(app, @Switch2ValueChanged, true);
+            app.Switch2.Position = [58 215 45 20];
+
+            % Create PrimaryDropDownLabel
+            app.PrimaryDropDownLabel = uilabel(app.DeviationSapmaPanel);
+            app.PrimaryDropDownLabel.HorizontalAlignment = 'right';
+            app.PrimaryDropDownLabel.Position = [42 297 46 22];
+            app.PrimaryDropDownLabel.Text = 'Primary';
+
+            % Create PrimaryDropDown
+            app.PrimaryDropDown = uidropdown(app.DeviationSapmaPanel);
+            app.PrimaryDropDown.Items = {'Z', 'Y', 'R', 'G', 'Cp', 'Cs', 'Lp', 'Ls', 'L2'};
+            app.PrimaryDropDown.DropDownOpeningFcn = createCallbackFcn(app, @PrimaryDropDownOpening, true);
+            app.PrimaryDropDown.ValueChangedFcn = createCallbackFcn(app, @PrimaryDropDownValueChanged, true);
+            app.PrimaryDropDown.Position = [103 297 100 22];
+            app.PrimaryDropDown.Value = 'Z';
+
+            % Create SecondaryDropDownLabel
+            app.SecondaryDropDownLabel = uilabel(app.DeviationSapmaPanel);
+            app.SecondaryDropDownLabel.HorizontalAlignment = 'right';
+            app.SecondaryDropDownLabel.Position = [34 260 62 22];
+            app.SecondaryDropDownLabel.Text = 'Secondary';
+
+            % Create SecondaryDropDown
+            app.SecondaryDropDown = uidropdown(app.DeviationSapmaPanel);
+            app.SecondaryDropDown.Items = {};
+            app.SecondaryDropDown.ValueChangedFcn = createCallbackFcn(app, @SecondaryDropDownValueChanged, true);
+            app.SecondaryDropDown.Position = [101 260 100 22];
+            app.SecondaryDropDown.Value = {};
+
+            % Create Ref1UnitLabel
+            app.Ref1UnitLabel = uilabel(app.DeviationSapmaPanel);
+            app.Ref1UnitLabel.Position = [169 395 90 23];
+            app.Ref1UnitLabel.Text = 'birim';
+
+            % Create Ref2UnitLabel
+            app.Ref2UnitLabel = uilabel(app.DeviationSapmaPanel);
+            app.Ref2UnitLabel.Position = [168 362 91 22];
+            app.Ref2UnitLabel.Text = 'birim';
+
+            % Create GrupRef1
+            app.GrupRef1 = uibuttongroup(app.DeviationSapmaPanel);
+            app.GrupRef1.Title = 'Sapma Tipi Ref1';
+            app.GrupRef1.Position = [230 362 101 67];
+
+            % Create Ref1_ABS
+            app.Ref1_ABS = uiradiobutton(app.GrupRef1);
+            app.Ref1_ABS.Text = 'ABS';
+            app.Ref1_ABS.Position = [11 22 58 22];
+            app.Ref1_ABS.Value = true;
+
+            % Create Ref1_Percent
+            app.Ref1_Percent = uiradiobutton(app.GrupRef1);
+            app.Ref1_Percent.Text = '%';
+            app.Ref1_Percent.Position = [11 -1 65 22];
+
+            % Create SapmaVeriCekButon
+            app.SapmaVeriCekButon = uibutton(app.DeviationSapmaPanel, 'push');
+            app.SapmaVeriCekButon.ButtonPushedFcn = createCallbackFcn(app, @SapmaVeriCekButonButtonPushed, true);
+            app.SapmaVeriCekButon.Position = [158 207 100 22];
+
+            % Create Sapma1Label
+            app.Sapma1Label = uilabel(app.DeviationSapmaPanel);
+            app.Sapma1Label.HorizontalAlignment = 'right';
+            app.Sapma1Label.Position = [68 138 50 22];
+            app.Sapma1Label.Text = 'Sapma1';
+
+            % Create SapmaSonuc1
+            app.SapmaSonuc1 = uieditfield(app.DeviationSapmaPanel, 'numeric');
+            app.SapmaSonuc1.Position = [131 138 100 22];
+
+            % Create Sapma2Label
+            app.Sapma2Label = uilabel(app.DeviationSapmaPanel);
+            app.Sapma2Label.HorizontalAlignment = 'right';
+            app.Sapma2Label.Position = [56 95 50 22];
+            app.Sapma2Label.Text = 'Sapma2';
+
+            % Create SapmaSonuc2
+            app.SapmaSonuc2 = uieditfield(app.DeviationSapmaPanel, 'numeric');
+            app.SapmaSonuc2.ValueChangedFcn = createCallbackFcn(app, @SapmaSonuc2ValueChanged, true);
+            app.SapmaSonuc2.Position = [112 95 100 22];
+
+            % Create GrupRef2
+            app.GrupRef2 = uibuttongroup(app.DeviationSapmaPanel);
+            app.GrupRef2.Title = 'Sapma Tipi Ref2';
+            app.GrupRef2.Position = [230 277 102 68];
+
+            % Create Ref2_ABS
+            app.Ref2_ABS = uiradiobutton(app.GrupRef2);
+            app.Ref2_ABS.Text = 'ABS';
+            app.Ref2_ABS.Position = [11 22 58 22];
+            app.Ref2_ABS.Value = true;
+
+            % Create Ref2_Percent
+            app.Ref2_Percent = uiradiobutton(app.GrupRef2);
+            app.Ref2_Percent.Text = '%';
+            app.Ref2_Percent.Position = [11 0 65 22];
+
+            % Create DeviationPaneliSwitchLabel
+            app.DeviationPaneliSwitchLabel = uilabel(app.UIFigure);
+            app.DeviationPaneliSwitchLabel.HorizontalAlignment = 'center';
+            app.DeviationPaneliSwitchLabel.Position = [1103 183 92 22];
+            app.DeviationPaneliSwitchLabel.Text = 'Deviation Paneli';
+
+            % Create DeviationPaneliSwitch
+            app.DeviationPaneliSwitch = uiswitch(app.UIFigure, 'rocker');
+            app.DeviationPaneliSwitch.ValueChangedFcn = createCallbackFcn(app, @DeviationPaneliSwitchValueChanged, true);
+            app.DeviationPaneliSwitch.Position = [1139 241 20 45];
+
+            % Create DCBiasLabel
+            app.DCBiasLabel = uilabel(app.UIFigure);
+            app.DCBiasLabel.HorizontalAlignment = 'center';
+            app.DCBiasLabel.Position = [924 548 49 22];
+            app.DCBiasLabel.Text = 'DC Bias';
+
+            % Create DCBiasKnob
+            app.DCBiasKnob = uiknob(app.UIFigure, 'discrete');
+            app.DCBiasKnob.Items = {'Off', '0V Int', '1.5V Int', '2V Int', 'Ext'};
+            app.DCBiasKnob.ValueChangedFcn = createCallbackFcn(app, @DCBiasKnobValueChanged, true);
+            app.DCBiasKnob.Position = [912 585 60 60];
+
+            % Create AyarlariCekButon
+            app.AyarlariCekButon = uibutton(app.UIFigure, 'push');
+            app.AyarlariCekButon.ButtonPushedFcn = createCallbackFcn(app, @AyarlariCekButonButtonPushed, true);
+            app.AyarlariCekButon.Position = [54 383 100 22];
+            app.AyarlariCekButon.Text = 'Ayarları Kontrol';
+
+            % Create TextArea2Label
+            app.TextArea2Label = uilabel(app.UIFigure);
+            app.TextArea2Label.HorizontalAlignment = 'right';
+            app.TextArea2Label.Position = [200 383 62 22];
+            app.TextArea2Label.Text = 'Text Area2';
+
+            % Create TextArea2
+            app.TextArea2 = uitextarea(app.UIFigure);
+            app.TextArea2.Position = [277 347 370 60];
+
+            % Show the figure after all components are created
+            app.UIFigure.Visible = 'on';
+        end
+    end
+
+    % App creation and deletion
+    methods (Access = public)
+
+        % Construct app
+        function app = lcrmetre6subatson
+
+            % Create UIFigure and components
+            createComponents(app)
+
+            % Register the app with App Designer
+            registerApp(app, app.UIFigure)
+
+            if nargout == 0
+                clear app
+            end
+        end
+
+        % Code that executes before app deletion
+        function delete(app)
+
+            % Delete UIFigure when app is deleted
+            delete(app.UIFigure)
+        end
+    end
+end
